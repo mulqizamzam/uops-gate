@@ -1,0 +1,33 @@
+{
+  "name": "@local/uops-gate",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Forces native file tools (read, write, edit, apply_patch, glob, grep) and plain shell inspection through the uops MCP server by denying the native call with the exact uops equivalent.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "dsh": "^0.2.3-alpha.3"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

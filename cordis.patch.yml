@@ -1,0 +1,14 @@
+# uops gate: force native file work through the uops MCP server.
+# Disable: set enabled: false below, or remove the bundle.
+- insert:
+    - id: uops-gate
+      name: '@local/uops-gate'
+      config:
+        enabled: true
+        mode: strict
+        tools: [read, write, edit, apply_patch, glob, grep]
+        shellGuard: true
+        autoLoad: true
+        preloadTools: [uops_fs, uops_exec, uops_sh, uops_bash, uops_job, uops_result]
+        uopsRoot: /home/administrator/workspace/uops
+        workspaceRoot: /home/administrator/workspace

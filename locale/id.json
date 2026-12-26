@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Gerbang uops",
+    "description": "Menolak panggilan native read, write, edit, apply_patch, glob, dan grep sebelum dijalankan lalu memberi padanan uops MCP yang persis untuk diulang, serta mengarahkan perintah inspeksi bash biasa (cat, grep, ls, find) ke operasi fs uops_exec yang setara dengan path absolut. Pada intersepsi pertama, tool uops dimuat otomatis untuk agent itu sehingga penggantinya bisa langsung dipanggil tanpa langkah loader manual. Pipeline, build, git, dan package manager tetap di bash; nonaktifkan plugin atau set enabled false untuk mengembalikan tool native."
+  }
+}

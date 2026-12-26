@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Uops gate",
+    "description": "Denies native read, write, edit, apply_patch, glob, and grep calls before dispatch and returns the exact uops MCP equivalent to re-run, and routes plain bash inspection lines (cat, grep, ls, find) to the matching uops_exec fs operation with absolute paths. On the first interception it preloads the uops tools for that agent, so the replacement is callable without a manual loader step. Pipes, builds, git, and package managers stay in bash; disable the plugin or its enabled setting to restore native tools."
+  }
+}
