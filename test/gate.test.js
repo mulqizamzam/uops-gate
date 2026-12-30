@@ -158,3 +158,42 @@ test('autoLoad false skips preload', async () => {
   await new Promise(resolve => setTimeout(resolve, 20))
   assert.equal(calls.length, 0)
 })
+
+test('caches normalized config by field identity and still sees live references', async () => {
+  const reader = (value) => ({ get: () => value })
+  const tools = reader(['read'])
+  let effective = { tools }
+  const fiber = {}
+  Object.defineProperty(fiber, 'effectiveConfig', { get: () => effective })
+  const { run } = mount({}, { fiber })
+  const denied = await run('read', { file_path: 'a.txt' })
+  assert.equal(denied.kind, 'deny')
+  // A live tools reference whose getter now returns nothing stops gating read.
+  tools.get = () => []
+  assert.deepEqual(await run('read', { file_path: 'a.txt' }), { kind: 'allow' })
+  // A new plain effective object with a different tools array is re-normalized.
+  effective = { tools: ['glob'] }
+  const fresh = await run('glob', { pattern: '**/*.js' })
+  assert.equal(fresh.kind, 'deny')
+  assert.match(fresh.reason, /native glob is disabled/)
+})
+
+test('shell mapping is cached per command string', async () => {
+  const { run } = mount()
+  const first = await run('bash', { command: 'cat README.md' })
+  const second = await run('bash', { command: 'cat README.md' })
+  assert.equal(first.kind, 'deny')
+  assert.deepEqual(second.info, first.info)
+  assert.equal(second.reason, first.reason)
+})
+
+test('normalized config cache detects in-place field replacement', async () => {
+  const effective = { tools: ['read'] }
+  const fiber = {}
+  Object.defineProperty(fiber, 'effectiveConfig', { get: () => effective })
+  const { run } = mount({}, { fiber })
+  assert.equal((await run('read', { file_path: 'a.txt' })).kind, 'deny')
+  effective.tools = ['glob']
+  assert.deepEqual(await run('read', { file_path: 'a.txt' }), { kind: 'allow' })
+  assert.equal((await run('glob', { pattern: '**/*.js' })).kind, 'deny')
+})

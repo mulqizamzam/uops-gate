@@ -38,6 +38,38 @@ const live = value => (value !== null && typeof value === 'object' && typeof val
   ? value.get()
   : value
 
+const CONFIG_FIELDS = ['enabled', 'mode', 'tools', 'shellGuard', 'autoLoad', 'preloadTools', 'uopsRoot', 'workspaceRoot']
+
+/** True when any field is a live reference whose value can change in place. */
+function hasLiveConfig(value) {
+  for (const field of CONFIG_FIELDS) {
+    const v = value[field]
+    if (v !== null && typeof v === 'object' && typeof v.get === 'function') return true
+  }
+  return false
+}
+
+/** True when two raw config snapshots carry the same field identities/values. */
+function sameConfigFields(a, b) {
+  for (const field of CONFIG_FIELDS) {
+    if (a[field] !== b[field]) return false
+  }
+  return true
+}
+
+/** Copy the raw field values so in-place replacement is still detected. */
+function snapshotFields(value) {
+  const out = {}
+  for (const field of CONFIG_FIELDS) out[field] = value[field]
+  return out
+}
+
+/** Remove invalid names; always returns a fresh array so config mutations cannot alias the cache. */
+function cleanNames(list, fallback) {
+  if (!Array.isArray(list)) return fallback
+  return list.filter(tool => typeof tool === 'string' && tool !== '')
+}
+
 function normalize(raw) {
   const value = raw !== null && typeof raw === 'object' ? raw : {}
   const tools = live(value.tools)
@@ -47,14 +79,10 @@ function normalize(raw) {
   return {
     enabled: live(value.enabled) !== false,
     mode: live(value.mode) === 'off' ? 'off' : 'strict',
-    tools: Array.isArray(tools)
-      ? tools.filter(tool => typeof tool === 'string' && tool !== '')
-      : DEFAULTS.tools,
+    tools: cleanNames(tools, DEFAULTS.tools),
     shellGuard: live(value.shellGuard) !== false,
     autoLoad: live(value.autoLoad) !== false,
-    preloadTools: Array.isArray(preload)
-      ? preload.filter(tool => typeof tool === 'string' && tool !== '')
-      : DEFAULTS.preloadTools,
+    preloadTools: cleanNames(preload, DEFAULTS.preloadTools),
     uopsRoot: typeof uopsRoot === 'string' && uopsRoot !== '' ? uopsRoot : DEFAULTS.uopsRoot,
     workspaceRoot: typeof workspaceRoot === 'string' && workspaceRoot !== '' ? workspaceRoot : DEFAULTS.workspaceRoot,
   }
@@ -180,26 +208,71 @@ function denyFs(toolName, args, cwd) {
  */
 export function apply(ctx, rawConfig) {
   const options = normalize(rawConfig)
+  let cachedSnapshot
+  let cachedOptions
   const current = () => {
-    const effective = ctx.fiber !== undefined
-      && typeof ctx.fiber.effectiveConfig === 'object'
-      && ctx.fiber.effectiveConfig !== null
-      ? ctx.fiber.effectiveConfig
+    const fiber = ctx.fiber
+    const effective = fiber !== undefined
+      && typeof fiber.effectiveConfig === 'object'
+      && fiber.effectiveConfig !== null
+      ? fiber.effectiveConfig
       : options
+    // Plain config snapshots are stable between Cordis updates; normalize them
+    // once per field snapshot instead of rebuilding lists on every tool call.
+    // Live getter references can change in place, so those always re-normalize.
+    if (effective !== null && typeof effective === 'object' && !hasLiveConfig(effective)) {
+      if (cachedSnapshot !== undefined && sameConfigFields(cachedSnapshot, effective)) {
+        return cachedOptions
+      }
+      cachedSnapshot = snapshotFields(effective)
+      cachedOptions = normalize(effective)
+      return cachedOptions
+    }
     return normalize(effective)
   }
 
   let shellops
-  const getShellops = async (root) => {
-    if (shellops !== undefined) return shellops
+  const importShellops = async (root) => {
     try {
       const mod = await import(pathToFileURL(join(root, 'shellops.js')).href)
-      shellops = typeof mod.guardDecision === 'function' ? mod : null
+      return typeof mod.guardDecision === 'function' ? mod : null
     } catch (error) {
       ctx.logger?.warn?.(`uops-gate: shell adapter unavailable (${error?.message ?? error}); shell guard stays off`)
-      shellops = null
+      return null
     }
-    return shellops
+  }
+  // One in-flight import per uopsRoot: concurrent bash calls must not each
+  // start a dynamic import before the first one resolves.
+  let shellopsLoad
+  const getShellops = (root) => {
+    if (shellopsLoad === undefined) {
+      shellopsLoad = importShellops(root).then((mod) => {
+        shellops = mod
+        return mod
+      })
+    }
+    return shellopsLoad
+  }
+
+  // tokenize/translate are pure string functions; the same inspection command
+  // repeats across a session, so memoize the mapping (bounded, worst-case
+  // 512 entries) instead of re-scanning the same line on every bash call.
+  const translateCache = new Map()
+  const TRANSLATE_CACHE_MAX = 512
+  const translateCommand = (mod, command) => {
+    if (translateCache.has(command)) return translateCache.get(command)
+    let mapped = null
+    try {
+      const tokenized = typeof mod.tokenize === 'function' ? mod.tokenize(command) : null
+      if (tokenized !== null && tokenized !== undefined && !tokenized.error) {
+        mapped = mod.translate(tokenized.argv, tokenized.quoted)
+      }
+    } catch { mapped = null }
+    if (translateCache.size >= TRANSLATE_CACHE_MAX) {
+      translateCache.delete(translateCache.keys().next().value)
+    }
+    translateCache.set(command, mapped)
+    return mapped
   }
 
   const preloaded = new WeakSet()
@@ -233,12 +306,12 @@ export function apply(ctx, rawConfig) {
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next()
     if (decision?.kind !== 'allow') return decision
-    const cfg = current()
-    if (!cfg.enabled || cfg.mode === 'off') return decision
     const toolName = exec?.name
     if (typeof toolName !== 'string' || toolName === '') return decision
-    // Our own replacement surface is never gated.
+    // Our own replacement surface is never gated: check before reading config.
     if (toolName.startsWith('mcp__uops__')) return decision
+    const cfg = current()
+    if (!cfg.enabled || cfg.mode === 'off') return decision
 
     if (cfg.tools.includes(toolName)) {
       schedulePreload(cfg, exec.agent)
@@ -262,14 +335,10 @@ export function apply(ctx, rawConfig) {
       if (hasWorkdir && cwd === undefined && !isAbsolute(args.workdir)) return decision
       const base = hasWorkdir ? absolutePath(args.workdir, cwd ?? cfg.workspaceRoot) : cwd
       if (base === undefined) return decision
-      const mod = await getShellops(cfg.uopsRoot)
+      let mod = shellops
+      if (mod === undefined) mod = await getShellops(cfg.uopsRoot)
       if (mod === null) return decision
-      let mapped
-      try {
-        const tokenized = typeof mod.tokenize === 'function' ? mod.tokenize(command) : null
-        if (tokenized === null || tokenized === undefined || tokenized.error) return decision
-        mapped = mod.translate(tokenized.argv, tokenized.quoted)
-      } catch { mapped = null }
+      const mapped = translateCommand(mod, command)
       if (mapped === null || mapped === undefined || mapped.ok !== true || mapped.guardable === false) return decision
       const input = absolutizeInput(mapped.input ?? {}, base)
       schedulePreload(cfg, exec.agent)
