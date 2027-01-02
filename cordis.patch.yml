@@ -12,3 +12,173 @@
         preloadTools: [uops_fs, uops_exec, uops_sh, uops_bash, uops_job, uops_result]
         uopsRoot: /home/administrator/workspace/uops
         workspaceRoot: /home/administrator/workspace
+        riskAnalysis:
+          enabled: true
+          threshold: medium
+          includeInDenial: true
+        pathSandbox:
+          enabled: true
+          allowedPaths: []
+          deniedPaths: []
+        auditLog:
+          enabled: true
+          path: /home/administrator/workspace/uops-gate/audit.log
+        rateLimit:
+          enabled: true
+          maxRequests: 100
+          windowMs: 60000
+          burstAllowance: 10
+        approval:
+          enabled: false
+          requireFor: [critical, high]
+          timeoutMs: 30000
+          approvers: []
+        dryRun:
+          enabled: false
+          logLevel: summary
+          simulateShell: true
+        observability:
+          enabled: false
+          metricsEnabled: true
+          runCaptureEnabled: false
+          runCapturePath: /home/administrator/workspace/uops-gate/runs.jsonl
+          healthCheckEnabled: false
+          healthCheckIntervalMs: 30000
+          retentionMs: 604800000
+        agentAuthorization:
+          enabled: false
+          requireFor: [critical, high]
+          publicKeyPath: /path/to/public.key
+          privateKeyPath: /path/to/private.key
+          algorithm: RS256
+          trustedIssuers: []
+          tokenTtlMs: 300000
+        policyEngine:
+          enabled: false
+          type: opa
+          endpoint: http://localhost:8181/v1/data/example/authz
+          policyPath: ./policies
+          timeoutMs: 5000
+          requireFor: [critical, high]
+          fallbackAction: deny
+          cerbosEndpoint: http://localhost:3592
+          cerbosPolicyPath: ./policies/cerbos
+          cerbosSchemaPath: ./policies/cerbos/schema
+          cerbosAuxData: {}
+        sbom:
+          enabled: false
+          format: cyclonedx
+          outputPath: ./sbom.json
+          includeDevDependencies: false
+          scanOnStartup: false
+          scanIntervalMs: 3600000
+        promptInjection:
+          enabled: false
+          threshold: 0.7
+          patterns: []
+          blockOnDetection: true
+          logDetections: true
+        contextCompression:
+          enabled: false
+          compressionRatio: 0.5
+          algorithms: [deduplicate, truncate]
+          maxOutputTokens: 4000
+          preserveStructure: true
+        resilience:
+          enabled: false
+          circuitBreaker:
+            enabled: false
+            failureThreshold: 5
+            successThreshold: 2
+            timeoutMs: 30000
+            halfOpenRequests: 3
+          retry:
+            enabled: false
+            maxAttempts: 3
+            baseDelayMs: 100
+            maxDelayMs: 5000
+            backoffMultiplier: 2
+            retryableErrors: [ECONNREFUSED, ETIMEDOUT, ENOTFOUND, EAI_AGAIN, timeout, network]
+          timeout:
+            enabled: false
+            defaultMs: 30000
+            perTool: {}
+          bulkhead:
+            enabled: false
+            maxConcurrent: 10
+            maxQueue: 100
+          fallback:
+            enabled: false
+            defaultValue: null
+            onFailure: throw
+        toolCache:
+          enabled: false
+          maxSize: 1000
+          ttlMs: 60000
+          cacheableTools: [read, glob, grep]
+          keyGenerator: default
+        telemetry:
+          enabled: false
+          serviceName: uops-gate
+          endpoint: http://localhost:4318/v1/traces
+          headers: {}
+          samplingRate: 1.0
+          exportIntervalMs: 5000
+          propagators: [tracecontext, baggage]
+        toolPipeline:
+          enabled: false
+          maxConcurrency: 5
+          defaultTimeoutMs: 60000
+          pipelines: {}
+          checkpointStorage: ./.uops-pipelines
+          retryPolicy:
+            maxAttempts: 3
+            backoffMs: 1000
+            retryableErrors: [timeout, network, ECONNREFUSED, ETIMEDOUT]
+        agentMemory:
+          enabled: false
+          storagePath: ./.uops-agent-memory
+          maxSessions: 100
+          sessionTtlMs: 604800000
+          autoSaveIntervalMs: 5000
+          enableCrossSessionMemory: true
+          compressionEnabled: true
+        secretsManager:
+          enabled: false
+          defaultBackend: env
+          backends:
+            env: {}
+            file:
+              path: ./.uops-secrets.json
+              format: json
+            infisical:
+              clientId: ""
+              clientSecret: ""
+              siteUrl: https://app.infisical.com
+              projectId: ""
+              environment: dev
+            vault:
+              address: http://localhost:8200
+              token: ""
+              namespace: ""
+              mountPath: secret
+            memory:
+              secrets: {}
+          cacheTtlMs: 60000
+          auditAccess: true
+          requireApprovalFor: []
+        tokenBudget:
+          enabled: false
+          defaultBudget: 100000
+          perSessionBudget: 100000
+          perToolBudget: {}
+          costPerToken: 0.00001
+          currency: USD
+          enforcement: warn
+          warnThreshold: 0.8
+          throttleThreshold: 0.9
+          modelPricing:
+            input: 0.15
+            output: 0.60
+          alertWebhook: ""
+          alertEmail: ""

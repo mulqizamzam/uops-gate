@@ -1,1 +1,4 @@
 .pctx/
+.kulitekan/
+.uops-secrets.json
+audit.log
